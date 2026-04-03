@@ -1,16 +1,15 @@
 import 'dart:io';
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
-import 'package:path/path.dart' ;
+import 'package:path/path.dart';
 
-class ServicesDB{
+class ServicesDB {
   static final nameDB = "SERVICESDB";
-  static final versionDB = 1; 
+  static final versionDB = 2; 
 
   static Database? _database; 
 
-
-  Future<Database?> get database async{
+  Future<Database?> get database async {
     return _database ?? (_database = await _initDatabase());
   }
   
@@ -20,11 +19,15 @@ class ServicesDB{
     return openDatabase(
       pathDB,
       version: versionDB,
+      onConfigure: (db) async {
+        // This enforces foreign key constraints!
+        await db.execute('PRAGMA foreign_keys = ON');
+      },
       onCreate: createTables
     );
   }
 
-  Future <int> INSERT(Map<String, dynamic> data, tblName) async{
+  Future<int> INSERT(Map<String, dynamic> data, tblName) async {
     var conection = await database; 
     return conection!.insert(tblName, data);
   }
@@ -70,6 +73,45 @@ class ServicesDB{
     return res.map((entry) => factory(entry)).toList();
   }
 
+
+  //Aqui todo aunque no sea lo mejor
+  Future<int> getTotalClients() async {
+    final db = await database;
+    final res = await db!.rawQuery('SELECT COUNT(*) as count FROM Clients');
+    return Sqflite.firstIntValue(res) ?? 0;
+  }
+
+  Future<int> getActiveServices() async {
+    final db = await database;
+    final res = await db!.rawQuery('SELECT COUNT(*) as count FROM Services WHERE available = 1');
+    return Sqflite.firstIntValue(res) ?? 0;
+  }
+
+  Future<Map<String, int>> getOrdersByStatus() async {
+    final db = await database;
+    final res = await db!.rawQuery('SELECT status, COUNT(*) as count FROM Orders GROUP BY status');
+    Map<String, int> data = {};
+    for (var row in res) {
+      if (row['status'] != null) {
+        data[row['status'] as String] = row['count'] as int;
+      }
+    }
+    return data;
+  }
+
+  Future<Map<int, int>> getOrdersByMonth() async {
+    final db = await database;
+    final res = await db!.rawQuery("SELECT strftime('%m', order_date) as month, COUNT(*) as count FROM Orders WHERE order_date IS NOT NULL GROUP BY month");
+    Map<int, int> data = {};
+    for (var row in res) {
+      if (row['month'] != null) {
+        int month = int.parse(row['month'] as String);
+        data[month] = row['count'] as int;
+      }
+    }
+    return data;
+  }
+
   Future<void> createTables(Database db, int version) async {
     await db.execute('''
       CREATE TABLE Clients (
@@ -99,7 +141,7 @@ class ServicesDB{
         description TEXT,
         available INTEGER,
         id_category INTEGER,
-        FOREIGN KEY (id_category) REFERENCES Categories (id)
+        FOREIGN KEY (id_category) REFERENCES Categories (id) ON DELETE CASCADE
       )
     ''');
 
@@ -111,7 +153,7 @@ class ServicesDB{
         order_date TEXT,
         delivery_date TEXT,
         notify INTEGER,
-        FOREIGN KEY (id_client) REFERENCES Clients (id)
+        FOREIGN KEY (id_client) REFERENCES Clients (id) ON DELETE CASCADE
       )
     ''');
 
@@ -122,10 +164,10 @@ class ServicesDB{
         id_service INTEGER,
         quantity INTEGER,
         PRIMARY KEY (id_client, no_order, id_service),
-        FOREIGN KEY (id_client) REFERENCES Clients (id),
-        FOREIGN KEY (no_order) REFERENCES Orders (no),
-        FOREIGN KEY (id_service) REFERENCES Services (id)
+        FOREIGN KEY (id_client) REFERENCES Clients (id) ON DELETE CASCADE,
+        FOREIGN KEY (no_order) REFERENCES Orders (no) ON DELETE CASCADE,
+        FOREIGN KEY (id_service) REFERENCES Services (id) ON DELETE CASCADE
       )
-    ''');
+    '''); 
   }
 }

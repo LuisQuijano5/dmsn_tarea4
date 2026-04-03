@@ -47,7 +47,10 @@ class _LoginScreenState extends State<LoginScreen> {
             try {
               await emailAuth.login(conEmail.text, conPass.text).then((value) {
                 //print("heyu");
-                Navigator.pushReplacementNamed(context, '/main');
+                if(value){
+                  Navigator.pushReplacementNamed(context, '/main');
+                }
+                //Navigator.pushReplacementNamed(context, '/main');
               });
             } catch (e) {
               ScaffoldMessenger.of(context).showSnackBar(

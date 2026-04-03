@@ -14,7 +14,7 @@ class ClientDAO{
     return ClientDAO(
       id: client['id'],
       name: client['name'],
-      lastName: client['last_name'],
+      lastName: client['lastName'],
       birth: client['birth'],
       email: client['email'],
       phone: client['phone'],
