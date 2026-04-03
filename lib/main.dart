@@ -9,9 +9,11 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:tarea4/ui/screens/login_screen.dart';
 import 'package:tarea4/ui/screens/main_screen.dart';
+import 'package:tarea4/services/notifications.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await NotificationService.initialize();
   
   try {
     await Firebase.initializeApp(

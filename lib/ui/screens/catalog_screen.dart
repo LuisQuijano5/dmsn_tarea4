@@ -4,6 +4,7 @@ import 'package:tarea4/data/database/services_db.dart';
 import 'package:tarea4/data/models/category.dart';
 import 'package:tarea4/data/models/service.dart';
 import 'package:tarea4/providers/category.dart';
+import 'package:tarea4/providers/cart.dart';
 import 'package:tarea4/ui/widgets/cart_badge.dart';
 import 'package:tarea4/ui/widgets/service_card.dart';
 
@@ -25,9 +26,81 @@ class _CatalogScreenState extends State<CatalogScreen> {
     _categoriesFuture = ServicesDB().SELECT(tblName: 'Categories', factory: CategoryDAO.fromMap);
   }
 
+  void _showQuantityDialog(BuildContext context, ServiceDAO service) {
+    int quantity = 1;
+    final colorScheme = Theme.of(context).colorScheme;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          return AlertDialog(
+            backgroundColor: colorScheme.surface,
+            title: Text(service.name ?? "Service"),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text("Select quantity", style: TextStyle(color: colorScheme.onSurfaceVariant)),
+                const SizedBox(height: 20),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    IconButton(
+                      icon: const Icon(Icons.remove_circle_outline),
+                      color: colorScheme.primary,
+                      iconSize: 32,
+                      onPressed: () {
+                        if (quantity > 1) setDialogState(() => quantity--);
+                      },
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      child: Text(
+                        '$quantity',
+                        style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.add_circle_outline),
+                      color: colorScheme.primary,
+                      iconSize: 32,
+                      onPressed: () => setDialogState(() => quantity++),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text("Cancel"),
+              ),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: colorScheme.primary,
+                  foregroundColor: colorScheme.onPrimary,
+                ),
+                onPressed: () {
+                  context.read<CartProvider>().addItem(service, quantity);
+                  Navigator.pop(context);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text("${service.name} added to cart")),
+                  );
+                },
+                child: const Text("Add to Cart"),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final selectedCategoryId = context.watch<CategoryProvider>().selectedCategoryId;
+    final cartProvider = context.watch<CartProvider>();
+    final colorScheme = Theme.of(context).colorScheme;
 
     return Scaffold(
       body: CustomScrollView(
@@ -79,10 +152,8 @@ class _CatalogScreenState extends State<CatalogScreen> {
                 return const SliverToBoxAdapter(child: Center(child: Text("No services available right now.")));
               }
 
-              // --- LÓGICA DE FILTRADO ---
-              final allServices = snapshot.data!;
+              final allServices = snapshot.data!.where((s) => s.available == 1 || s.available == true).toList();
               
-              // Si es 0 (app recién abierta), mostramos todo. Si no, filtramos por el ID seleccionado.
               final servicesList = selectedCategoryId == 0 
                   ? allServices 
                   : allServices.where((s) => s.idCategory == selectedCategoryId).toList();
@@ -91,7 +162,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
                 return const SliverToBoxAdapter(
                   child: Padding(
                     padding: EdgeInsets.all(50.0),
-                    child: Center(child: Text("No hay servicios en esta categoría.")),
+                    child: Center(child: Text("No services in this category.")),
                   ),
                 );
               }
@@ -106,7 +177,19 @@ class _CatalogScreenState extends State<CatalogScreen> {
                   ),
                   delegate: SliverChildBuilderDelegate(
                     (context, index) {
-                      return ServiceCard(service: servicesList[index]); 
+                      final service = servicesList[index];
+                      final isInCart = cartProvider.isInCart(service);
+
+                      return GestureDetector(
+                        onTap: () => _showQuantityDialog(context, service),
+                        child: Container(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(12),
+                            border: isInCart ? Border.all(color: colorScheme.primary, width: 3) : null,
+                          ),
+                          child: ServiceCard(service: service),
+                        ),
+                      );
                     },
                     childCount: servicesList.length, 
                   ),
@@ -142,7 +225,7 @@ class _CategoryHeaderDelegate extends SliverPersistentHeaderDelegate {
             builder: (context, snapshot) {
               if(snapshot.hasData) {
                 final List<CategoryDAO> categories = [
-                  CategoryDAO()..id = 0..name = "Todos",
+                  CategoryDAO()..id = 0..name = "All",
                   ...snapshot.data!
                 ];
 
@@ -152,7 +235,6 @@ class _CategoryHeaderDelegate extends SliverPersistentHeaderDelegate {
                   itemCount: categories.length,
                   itemBuilder: (context, index) {
                     final category = categories[index];
-                    
                     final selectedId = innerContext.watch<CategoryProvider>().selectedCategoryId;
                     final isSelected = selectedId == category.id;
 

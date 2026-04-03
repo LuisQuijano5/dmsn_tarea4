@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:table_calendar/table_calendar.dart';
 import 'package:tarea4/data/database/services_db.dart';
-import 'package:tarea4/data/models/order.dart'; 
+import 'package:tarea4/data/models/order.dart';
+import 'package:tarea4/services/notifications.dart'; 
 
 class CalendarScreen extends StatefulWidget {
   const CalendarScreen({super.key});
@@ -16,9 +17,8 @@ class _CalendarScreenState extends State<CalendarScreen> {
   DateTime _focusedDay = DateTime.now();
   DateTime? _selectedDay;
 
-  String _selectedFilter = 'Todos'; 
+  String _selectedFilter = 'All'; 
 
-  // NUEVO: Extraemos el Future a una variable para poder refrescarlo a voluntad
   late Future<List<OrderDAO>> _ordersFuture;
 
   @override
@@ -27,7 +27,6 @@ class _CalendarScreenState extends State<CalendarScreen> {
     _refreshOrders();
   }
 
-  // NUEVO: Método para recargar la base de datos y la UI
   void _refreshOrders() {
     setState(() {
       _ordersFuture = ServicesDB().SELECT(tblName: 'Orders', factory: OrderDAO.fromMap);
@@ -52,10 +51,13 @@ class _CalendarScreenState extends State<CalendarScreen> {
 
   Color _getStatusColor(String? status) {
     switch (status?.toLowerCase()) {
+      case 'pending':
       case 'por cumplir':
         return Colors.green;
+      case 'canceled':
       case 'cancelado':
         return Colors.red;
+      case 'completed':
       case 'completado':
         return Colors.white;
       default:
@@ -113,7 +115,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
 
           SliverFillRemaining(
             child: FutureBuilder<List<OrderDAO>>(
-              future: _ordersFuture, // USAMOS EL FUTURE VARIABLE AQUI
+              future: _ordersFuture,
               builder: (context, snapshot) {
                 if (snapshot.connectionState == ConnectionState.waiting) {
                   return Center(child: CircularProgressIndicator(color: colorScheme.primary));
@@ -122,7 +124,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
                   return Center(child: Text("Error: ${snapshot.error}"));
                 }
                 if (!snapshot.hasData || snapshot.data!.isEmpty) {
-                  return const Center(child: Text("No hay ventas o servicios registrados."));
+                  return const Center(child: Text("No orders registered."));
                 }
 
                 final allOrders = snapshot.data!;
@@ -147,6 +149,18 @@ class _CalendarScreenState extends State<CalendarScreen> {
           lastDay: DateTime.utc(2030, 12, 31),
           focusedDay: _focusedDay,
           selectedDayPredicate: (day) => isSameDay(_selectedDay, day),
+
+          headerStyle: HeaderStyle(
+            titleTextStyle: TextStyle(color: colorScheme.onSurface, fontSize: 18),
+            leftChevronIcon: Icon(Icons.chevron_left, color: colorScheme.onSurface),
+            rightChevronIcon: Icon(Icons.chevron_right, color: colorScheme.onSurface),
+            formatButtonTextStyle: TextStyle(color: colorScheme.onPrimary),
+            formatButtonDecoration: BoxDecoration(
+              color: colorScheme.primary,
+              borderRadius: BorderRadius.circular(12),
+            ),
+          ),
+          
           onDaySelected: (selectedDay, focusedDay) {
             setState(() {
               _selectedDay = selectedDay;
@@ -158,12 +172,15 @@ class _CalendarScreenState extends State<CalendarScreen> {
               _showDayEventsModal(context, selectedDay, eventsOnDay, colorScheme);
             } else {
               ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text("No hay eventos para este día")),
+                const SnackBar(content: Text("No events for this day")),
               );
             }
           },
           eventLoader: (day) => groupedOrders[_normalizeDate(day)] ?? [],
           calendarStyle: CalendarStyle(
+            defaultTextStyle: TextStyle(color: colorScheme.onSurface), 
+            weekendTextStyle: TextStyle(color: colorScheme.onSurface), 
+            outsideTextStyle: TextStyle(color: colorScheme.onSurfaceVariant.withOpacity(0.5)), 
             todayDecoration: BoxDecoration(color: colorScheme.primary.withOpacity(0.5), shape: BoxShape.circle),
             selectedDecoration: BoxDecoration(color: colorScheme.primary, shape: BoxShape.circle),
           ),
@@ -202,7 +219,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
       builder: (context) => Dialog.fullscreen(
         child: Scaffold(
           appBar: AppBar(
-            title: Text("Eventos del ${date.day}/${date.month}/${date.year}"),
+            title: Text("Events for ${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}"),
             leading: IconButton(
               icon: const Icon(Icons.close),
               onPressed: () => Navigator.pop(context),
@@ -216,9 +233,9 @@ class _CalendarScreenState extends State<CalendarScreen> {
               return _buildOrderCard(
                 event, 
                 colorScheme,
-                onStatusChanged: () {
-                  Navigator.pop(context); // Cierra el modal automáticamente
-                  _refreshOrders(); // Actualiza el calendario de fondo
+                onOrderUpdated: () {
+                  Navigator.pop(context); 
+                  _refreshOrders(); 
                 }
               );
             },
@@ -230,8 +247,14 @@ class _CalendarScreenState extends State<CalendarScreen> {
 
   Widget _buildListView(List<OrderDAO> allOrders, ColorScheme colorScheme) {
     List<OrderDAO> filteredOrders = allOrders;
-    if (_selectedFilter != 'Todos') {
-      filteredOrders = allOrders.where((o) => o.status?.toLowerCase() == _selectedFilter.toLowerCase()).toList();
+    if (_selectedFilter != 'All') {
+      filteredOrders = allOrders.where((o) {
+        String status = o.status?.toLowerCase() ?? '';
+        if (_selectedFilter == 'Pending' && (status == 'pending' || status == 'por cumplir')) return true;
+        if (_selectedFilter == 'Completed' && (status == 'completed' || status == 'completado')) return true;
+        if (_selectedFilter == 'Canceled' && (status == 'canceled' || status == 'cancelado')) return true;
+        return false;
+      }).toList();
     }
 
     return Column(
@@ -239,9 +262,8 @@ class _CalendarScreenState extends State<CalendarScreen> {
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          // FIX: Nombres idénticos a los guardados en la BD
           child: Row(
-            children: ['Todos', 'Por cumplir', 'Completado', 'Cancelado'].map((filter) {
+            children: ['All', 'Pending', 'Completed', 'Canceled'].map((filter) {
               final isSelected = _selectedFilter == filter;
               return Padding(
                 padding: const EdgeInsets.only(right: 8.0),
@@ -263,7 +285,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
         
         Expanded(
           child: filteredOrders.isEmpty
-              ? const Center(child: Text("No hay registros con este estatus."))
+              ? const Center(child: Text("No records with this status."))
               : ListView.builder(
                   padding: const EdgeInsets.all(10),
                   itemCount: filteredOrders.length,
@@ -271,8 +293,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
                     return _buildOrderCard(
                       filteredOrders[index], 
                       colorScheme,
-                      // Actualiza la lista directamente
-                      onStatusChanged: _refreshOrders 
+                      onOrderUpdated: _refreshOrders 
                     );
                   },
                 ),
@@ -281,17 +302,21 @@ class _CalendarScreenState extends State<CalendarScreen> {
     );
   }
 
-  // AÑADIDO: Recibe un callback 'onStatusChanged' para saber cuándo refrescar la pantalla
-  Widget _buildOrderCard(OrderDAO order, ColorScheme colorScheme, {required VoidCallback onStatusChanged}) {
+  Widget _buildOrderCard(OrderDAO order, ColorScheme colorScheme, {required VoidCallback onOrderUpdated}) {
     final statusColor = _getStatusColor(order.status);
     
     IconData statusIcon = Icons.help_outline;
-    if (order.status?.toLowerCase() == 'por cumplir') {
+    if (order.status?.toLowerCase() == 'pending' || order.status?.toLowerCase() == 'por cumplir') {
       statusIcon = Icons.hourglass_top;
-    } else if (order.status?.toLowerCase() == 'completado') {
+    } else if (order.status?.toLowerCase() == 'completed' || order.status?.toLowerCase() == 'completado') {
       statusIcon = Icons.check_circle;
-    } else if (order.status?.toLowerCase() == 'cancelado') {
+    } else if (order.status?.toLowerCase() == 'canceled' || order.status?.toLowerCase() == 'cancelado') {
       statusIcon = Icons.cancel;
+    }
+
+    String displayDate = 'No date';
+    if (order.deliveryDate != null) {
+      displayDate = order.deliveryDate!.split('T')[0];
     }
 
     return Card(
@@ -311,31 +336,82 @@ class _CalendarScreenState extends State<CalendarScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text("Client ID: ${order.idClient ?? 'Unknown'}"),
-            Text("Delivery: ${order.deliveryDate ?? 'No date'}"),
+            Text("Employee: ${order.employeeEmail ?? 'Unknown'}"),
+            Text("Total: \$${order.total?.toStringAsFixed(2) ?? '0.00'}"),
+            const SizedBox(height: 4),
+            InkWell(
+              onTap: () async {
+                DateTime initialDate = DateTime.now();
+                if (order.deliveryDate != null) {
+                  initialDate = DateTime.tryParse(order.deliveryDate!) ?? DateTime.now();
+                }
+
+                final pickedDate = await showDatePicker(
+                  context: context,
+                  initialDate: initialDate,
+                  firstDate: DateTime(2020),
+                  lastDate: DateTime(2030),
+                );
+
+                if (pickedDate != null) {
+                  await ServicesDB().UPDATE(
+                    data: {'delivery_date': pickedDate.toIso8601String()},
+                    id: order.no!,
+                    tblName: 'Orders',
+                    column: 'no'
+                  );
+                  onOrderUpdated();
+                }
+              },
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.calendar_month, size: 16, color: colorScheme.primary),
+                  const SizedBox(width: 4),
+                  Flexible(
+                    child: Text(
+                      "Delivery: $displayDate",
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: colorScheme.primary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ],
         ),
-        // NUEVO: El trailing ahora es un menú desplegable para cambiar el estatus
-        trailing: PopupMenuButton<String>(
-          tooltip: "Cambiar Estatus",
-          initialValue: order.status,
-          onSelected: (String newStatus) async {
-            if (newStatus == order.status) return; // Si elige el mismo, no hacemos nada
-            
-            // Actualizamos la base de datos
-            await ServicesDB().UPDATE(
-              data: {'status': newStatus}, 
-              id: order.no!, // Pasamos el ID de la orden
-              tblName: 'Orders', 
-              column: 'no' // IMPORTANTE: Indicamos que la llave primaria de Orders se llama 'no'
-            );
-            
-            // Llamamos al callback para refrescar la vista
-            onStatusChanged();
-          },
+          trailing: PopupMenuButton<String>(
+            tooltip: "Change Status",
+            initialValue: order.status,
+            onSelected: (String newStatus) async {
+              if (newStatus == order.status) return; 
+              
+              await ServicesDB().UPDATE(
+                data: {'status': newStatus}, 
+                id: order.no!,
+                tblName: 'Orders', 
+                column: 'no' 
+              );
+
+              if (order.notify == true && order.no != null) {
+                await NotificationService.showOrderNotification(order.no!, newStatus);
+                
+                if (newStatus == 'Completed' || newStatus == 'Canceled') {
+                  await NotificationService.cancelReminder(order.no!);
+                } else if (newStatus == 'Pending' && order.deliveryDate != null) {
+                  await NotificationService.scheduleReminder(order.no!, DateTime.parse(order.deliveryDate!));
+                }
+              }
+              
+              onOrderUpdated();
+            },
           itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
-            const PopupMenuItem<String>(value: 'Por cumplir', child: Text('Por cumplir')),
-            const PopupMenuItem<String>(value: 'Completado', child: Text('Completado')),
-            const PopupMenuItem<String>(value: 'Cancelado', child: Text('Cancelado')),
+            const PopupMenuItem<String>(value: 'Pending', child: Text('Pending')),
+            const PopupMenuItem<String>(value: 'Completed', child: Text('Completed')),
+            const PopupMenuItem<String>(value: 'Canceled', child: Text('Canceled')),
           ],
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -346,9 +422,12 @@ class _CalendarScreenState extends State<CalendarScreen> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
-                  order.status?.toUpperCase() ?? 'DESCONOCIDO',
-                  style: TextStyle(color: statusColor, fontWeight: FontWeight.bold, fontSize: 10),
+                Flexible(
+                  child: Text(
+                    order.status?.toUpperCase() ?? 'UNKNOWN',
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: statusColor, fontWeight: FontWeight.bold, fontSize: 10),
+                  ),
                 ),
                 const SizedBox(width: 4),
                 Icon(Icons.arrow_drop_down, color: statusColor, size: 16),

@@ -5,7 +5,7 @@ import 'package:path/path.dart';
 
 class ServicesDB {
   static final nameDB = "SERVICESDB";
-  static final versionDB = 2; 
+  static final versionDB = 4; 
 
   static Database? _database; 
 
@@ -153,6 +153,8 @@ class ServicesDB {
         order_date TEXT,
         delivery_date TEXT,
         notify INTEGER,
+        employee_email TEXT,
+        total REAL,
         FOREIGN KEY (id_client) REFERENCES Clients (id) ON DELETE CASCADE
       )
     ''');

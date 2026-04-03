@@ -49,7 +49,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               return const Center(child: CircularProgressIndicator());
             }
             if (snapshot.hasError) {
-              return Center(child: Text("Error al cargar datos: ${snapshot.error}"));
+              return Center(child: Text("Error loading data: ${snapshot.error}"));
             }
 
             final data = snapshot.data!;
@@ -186,13 +186,46 @@ class _DashboardScreenState extends State<DashboardScreen> {
       spots.sort((a, b) => a.x.compareTo(b.x));
     }
 
+    final titleStyle = TextStyle(
+      color: colorScheme.onSurfaceVariant, 
+      fontWeight: FontWeight.bold, 
+      fontSize: 10
+    );
+
     return LineChartData(
       gridData: const FlGridData(show: false),
-      titlesData: const FlTitlesData(
-        rightTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
-        topTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
-        leftTitles: AxisTitles(sideTitles: SideTitles(showTitles: true, reservedSize: 30, interval: 5)),
-        bottomTitles: AxisTitles(sideTitles: SideTitles(showTitles: true, reservedSize: 22, interval: 1)), // Muestra números de mes (1 al 12)
+      minX: 1,
+      maxX: 12,
+      minY: 0,
+      titlesData: FlTitlesData(
+        rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+        topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+        leftTitles: AxisTitles(
+          sideTitles: SideTitles(
+            showTitles: true, 
+            reservedSize: 30, 
+            interval: 5,
+            getTitlesWidget: (value, meta) {
+              return SideTitleWidget(
+                meta: meta,
+                child: Text(value.toInt().toString(), style: titleStyle),
+              );
+            },
+          ),
+        ),
+        bottomTitles: AxisTitles(
+          sideTitles: SideTitles(
+            showTitles: true, 
+            reservedSize: 22, 
+            interval: 1,
+            getTitlesWidget: (value, meta) {
+              return SideTitleWidget(
+                meta: meta,
+                child: Text(value.toInt().toString(), style: titleStyle),
+              );
+            },
+          ),
+        ), 
       ),
       borderData: FlBorderData(show: false),
       lineBarsData: [
@@ -209,16 +242,48 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   BarChartData _buildBarChartData(ColorScheme colorScheme, Map<String, int> statusData) {
-    int completados = _getSumFromMap(statusData, ['completado', 'cumplido']);
-    int enProceso = _getSumFromMap(statusData, ['en proceso', 'por cumplir']);
-    int cancelados = _getSumFromMap(statusData, ['cancelado']);
+    int completados = _getSumFromMap(statusData, ['completed', 'completado', 'cumplido']);
+    int enProceso = _getSumFromMap(statusData, ['pending', 'en proceso', 'por cumplir']);
+    int cancelados = _getSumFromMap(statusData, ['canceled', 'cancelado']);
+
+    final titleStyle = TextStyle(
+      color: colorScheme.onSurfaceVariant, 
+      fontWeight: FontWeight.bold, 
+      fontSize: 10
+    );
 
     return BarChartData(
       gridData: const FlGridData(show: false),
-      titlesData: const FlTitlesData(
-        rightTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
-        topTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
-        leftTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
+      titlesData: FlTitlesData(
+        rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+        topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+        leftTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+        bottomTitles: AxisTitles(
+          sideTitles: SideTitles(
+            showTitles: true,
+            getTitlesWidget: (double value, TitleMeta meta) {
+              Widget text;
+              switch (value.toInt()) {
+                case 0:
+                  text = Text('Completed', style: titleStyle);
+                  break;
+                case 1:
+                  text = Text('Pending', style: titleStyle);
+                  break;
+                case 2:
+                  text = Text('Canceled', style: titleStyle);
+                  break;
+                default:
+                  text = const Text('');
+                  break;
+              }
+              return SideTitleWidget(
+                meta: meta,
+                child: text,
+              );
+            },
+          ),
+        ),
       ),
       borderData: FlBorderData(show: false),
       barGroups: [
@@ -237,5 +302,5 @@ class _DashboardScreenState extends State<DashboardScreen> {
       }
     });
     return sum;
-  }
+  } 
 }
